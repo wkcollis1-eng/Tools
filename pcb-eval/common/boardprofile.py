@@ -9,7 +9,9 @@ gnd_drop.py's TB2, TB1 and U2.2.
   {"about": "free text",
    "paths": {"NET": [[["REF", "PAD" or null], ...], [["REF", "PAD" or null], ...]], ...},  from pads, to pads
    "total": {"name": "label", "nets": ["NET", ...]},  tracknet.py's sum line
-   "gnd": {"source": ["REF", "PAD" or null], "sink": [...], "shared": [...]}}  1 A in, 1 A out; shared optional
+   "gnd": {"source": ["REF", "PAD" or null], "sink": [...], "shared": [...]},  1 A in, 1 A out; shared optional
+   "pdn": {"NET": {"source": ["REF", "PAD" or null], "loads": [[["REF", "PAD" or null], amps], ...],
+                   "budget_mv": mV}, ...}}  pdn.py: each load draws its amps from the source (2026-11-25)
 
 A null PAD means every pad of REF on the net. A tool refuses a profile without the key it uses. Any other
 key is refused, so a misspelt one is not silently ignored. Written 2026-10-08."""
@@ -17,7 +19,13 @@ key is refused, so a misspelt one is not silently ignored. Written 2026-10-08.""
 import json
 import os
 
-KEYS = ("about", "paths", "total", "gnd")
+KEYS = ("about", "paths", "total", "gnd", "pdn")
+PDN_KEYS = {"source", "loads", "budget_mv"}
+
+
+def _amps(x):
+    """A positive, finite number (bool is not one)."""
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < 1e6
 
 
 class Missing(ValueError):
@@ -104,6 +112,25 @@ def validate(prof, where):
             _pad(x, f"{where}: gnd.{k}")
         if g["source"] == g["sink"]:
             raise ValueError(f"{where}: gnd.source and gnd.sink are the same pad")
+    p = prof.get("pdn")
+    if p is not None:
+        if not (isinstance(p, dict) and p):
+            raise ValueError(f"{where}: pdn is not a non-empty object of nets")
+        for net, r in p.items():
+            at = f"{where}: pdn.{net}"
+            if not (isinstance(r, dict) and set(r) == PDN_KEYS):
+                raise ValueError(f"{at} needs exactly {sorted(PDN_KEYS)}")
+            _pad(r["source"], f"{at}.source")
+            if not (isinstance(r["loads"], list) and r["loads"]):
+                raise ValueError(f"{at}.loads is not a non-empty list")
+            for ld in r["loads"]:
+                if not (isinstance(ld, list) and len(ld) == 2 and _amps(ld[1])):
+                    raise ValueError(
+                        f'{at}.loads: {json.dumps(ld)} is not [["REF", "PAD" or null], amps > 0]'
+                    )
+                _pad(ld[0], f"{at}.loads")
+            if not _amps(r["budget_mv"]):
+                raise ValueError(f"{at}.budget_mv is not a number > 0")
 
 
 def need(prof, key, path, tool):
@@ -119,6 +146,18 @@ def paths(prof):
     }
 
 
+def pdn(prof):
+    """{net: (source, [(pad, amps)], budget_mv)}, each pad a (ref, pad or None)."""
+    return {
+        net: (
+            tuple(r["source"]),
+            [(tuple(p), float(a)) for p, a in r["loads"]],
+            float(r["budget_mv"]),
+        )
+        for net, r in prof["pdn"].items()
+    }
+
+
 def label(spec):
     return spec[0] if spec[1] is None else f"{spec[0]}.{spec[1]}"
 
@@ -128,6 +167,8 @@ def unknown(prof, have):
     refs = {r for r, _ in have}
     specs = [x for ends in prof.get("paths", {}).values() for e in ends for x in e]
     specs += list(prof.get("gnd", {}).values())
+    for r in prof.get("pdn", {}).values():
+        specs += [r["source"]] + [p for p, _ in r["loads"]]
     out = []
     for r, n in specs:
         if (r not in refs if n is None else (r, n) not in have) and label(

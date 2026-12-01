@@ -1,0 +1,35 @@
+== step 1: RUN pdn exit 0
+-- stdout
+strip h=0.1 drop B: 0.00201954286 vs 0.00201954286 ok
+strip h=0.1 drop C: 0.00277071429 vs 0.00277071429 ok
+strip h=0.1 loss = sum g dV^2: 0.00441467143 vs 0.00441467143 ok
+strip h=0.1 max J (I_B + I_C) / (w t): 28.5714286 vs 28.5714286 ok
+strip h=0.1 max J at x 1.350, in the A-B section: ok
+  (continuum drop C 2.7091 mV, grid 2.7707 mV)
+strip h=0.1 1 A drop = netdrop ohms: 0.00251211429 vs 0.00251211429 ok
+strip h=0.05 drop B: 0.00199491429 vs 0.00199491429 ok
+strip h=0.05 drop C: 0.00273992857 vs 0.00273992857 ok
+strip h=0.05 loss = sum g dV^2: 0.00436233571 vs 0.00436233571 ok
+strip h=0.05 max J (I_B + I_C) / (w t): 28.5714286 vs 28.5714286 ok
+strip h=0.05 max J at x 1.225, in the A-B section: ok
+  (continuum drop C 2.7091 mV, grid 2.7399 mV)
+strip h=0.05 1 A drop = netdrop ohms: 0.00248748571 vs 0.00248748571 ok
+1 via(s): via 0 F.Cu -> B.Cu amps: 1 vs 1 ok
+2 via(s): via 0 F.Cu -> B.Cu amps: 0.5 vs 0.5 ok
+2 via(s): via 1 F.Cu -> B.Cu amps: 0.5 vs 0.5 ok
+no pad D: refused (N: no pad for load D on this net)
+cut track to C: refused (N: load C is not joined to source A by copper)
+A in two terminals: refused (N: pad A.1 is in two terminals (source A and load A))
+mesh error, non-monotone: 0.053 vs 0.053 ok
+mesh error, monotone: 0.07975 vs 0.07975 ok
+judge drop 4.0 budget 5.0 error None: WITHIN ok
+judge drop 6.0 budget 5.0 error None: OVER ok
+judge drop 5.0 budget 5.0 error None: WITHIN ok
+judge drop 4.9 budget 5.0 error 0.25: UNDECIDED ok
+judge drop 5.2 budget 5.0 error 0.25: UNDECIDED ok
+judge drop 4.0 budget 5.0 error 0.25: WITHIN ok
+judge drop 6.0 budget 5.0 error 0.25: OVER ok
+SELF-TEST PASSED
+-- stderr
+
+== files

@@ -91,6 +91,24 @@ PROF_PAD = json.dumps(
 )
 PROF_GND = json.dumps({**TOC_PROF, "gnd": {**TOC_PROF["gnd"], "source": ["TB9", None]}})
 PROF_KEY = '{"path": {}}\n'
+# pdn.py (2026-11-25). Its rails are written by each case, not added to TOCP, whose dump.py copy is in the dump
+# cases' expected files. The currents are test values, not the Top Off Charger's. VIN+ at 1 A must read what
+# netdrop reads for VIN+ (6.813 mohm, netdrop_toc_1100.txt); each fault changes one field of it.
+PDN_VIN = {"source": ["U5", "3"], "loads": [[["U2", "7"], 1.0]], "budget_mv": 10}
+PDN_GND = {
+    "source": ["TB2", None],
+    "loads": [[["TB1", None], 2.0], [["U3", "2"], 0.1]],
+    "budget_mv": 5,
+}
+
+
+def pdn_prof(**vin):
+    return json.dumps({"pdn": {"VIN+": {**PDN_VIN, **vin}}})
+
+
+PDN_RUN = ["RUN", "pdn", T1100, "--h", "0.1", "--profile", "p.json"]
+PDN_BAD = r"OVER|REFUSED|UNDECIDED|UNSETTLED"
+PDN_NONE = r"^PDN "  # the verdict line: absent when the profile is refused before any rail is solved
 PROF_NETS = json.dumps(
     {
         **TOC_PROF,
@@ -599,6 +617,99 @@ CASES = [
     (
         "netdrop self-test",
         [["RUN", "netdrop", "--self-test"]],
+        [],
+        [(r"SELF-TEST PASSED", True)],
+    ),
+    (
+        "pdn toc_1100 VIN+",
+        [["WRITE", "p.json", pdn_prof()], PDN_RUN],
+        [],
+        [
+            (r"^  load U2\.7 +1\.000 A   drop 6\.813 mV ", True),
+            (r"^PDN WITHIN BUDGET: VIN\+ WITHIN \(one mesh, h=0\.1: ", True),
+            (PDN_BAD, False),
+        ],
+    ),
+    (
+        "pdn toc_1100 VIN+ converge",
+        [["WRITE", "p.json", pdn_prof()], PDN_RUN + ["--converge"]],
+        [],
+        [
+            (r"^VIN\+  source U5\.3   budget 10\.000 mV   h=0\.1/0\.07/0\.05 ", True),
+            (r"^PDN WITHIN BUDGET: VIN\+ WITHIN$", True),
+            (PDN_BAD, False),
+        ],
+    ),
+    (
+        "pdn toc_1100 GND two loads",
+        [["WRITE", "p.json", json.dumps({"pdn": {"GND": PDN_GND}})], PDN_RUN],
+        [],
+        [
+            (r"^  load TB1 .*\n  load U3\.2 ", True),
+            (r"^  interlayer [1-9]\d* of \d+ vias/pads carry current; largest ", True),
+            (r"^PDN WITHIN BUDGET: GND WITHIN ", True),
+        ],
+    ),
+    (
+        "pdn fault over budget",
+        [["WRITE", "p.json", pdn_prof(budget_mv=5)], PDN_RUN],
+        [],
+        [
+            (r"^VIN\+ OVER BUDGET: worst load U2\.7, 6\.813 of 5\.000 mV$", True),
+            (r"^PDN OVER BUDGET", True),
+        ],
+    ),
+    (
+        "pdn fault undecided",
+        [["WRITE", "p.json", pdn_prof(budget_mv=6.78)], PDN_RUN + ["--converge"]],
+        [],
+        [
+            (r"   margin \+0\.018 mV   UNDECIDED$", True),
+            (r"^PDN UNDECIDED: VIN\+ UNDECIDED$", True),
+        ],
+    ),
+    (
+        "pdn fault load off the net",
+        [["WRITE", "p.json", pdn_prof(loads=[[["U4", "11"], 1.0]])], PDN_RUN],
+        [],
+        [
+            (r"^VIN\+ REFUSED: VIN\+: no pad for load U4\.11 on this net$", True),
+            (r"^PDN REFUSED", True),
+        ],
+    ),
+    (
+        "pdn fault no profile",
+        [["RUN", "pdn", UT, "--h", "0.1"]],
+        [],
+        [(NO_PROF, True), (PDN_NONE, False)],
+    ),
+    (
+        "pdn fault no pdn key",
+        [["RUN", "pdn", T1100, "--h", "0.1"]],
+        [],
+        [(r'has no "pdn", which pdn\.py needs$', True), (PDN_NONE, False)],
+    ),
+    (
+        "pdn fault profile pad",
+        [["WRITE", "p.json", pdn_prof(loads=[[["U9", "7"], 1.0]])], PDN_RUN],
+        [],
+        [(r"names pads this board does not have: U9\.7$", True), (PDN_NONE, False)],
+    ),
+    (
+        "pdn fault profile amps",
+        [["WRITE", "p.json", pdn_prof(loads=[[["U2", "7"], 0]])], PDN_RUN],
+        [],
+        [
+            (
+                r'loads: \[\["U2", "7"\], 0\] is not \[\["REF", "PAD" or null\], amps > 0\]$',
+                True,
+            ),
+            (PDN_NONE, False),
+        ],
+    ),
+    (
+        "pdn self-test",
+        [["RUN", "pdn", "--self-test"]],
         [],
         [(r"SELF-TEST PASSED", True)],
     ),

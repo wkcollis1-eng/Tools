@@ -1,0 +1,10 @@
+== step 1: WRITE p.json
+== step 2: RUN pdn exit 2
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile p.json (given)
+VIN+ REFUSED: VIN+: no pad for load U4.11 on this net
+PDN REFUSED: VIN+ REFUSED (one mesh, h=0.1: --converge for its error)
+-- stderr
+
+== files

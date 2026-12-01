@@ -1,0 +1,15 @@
+== step 1: WRITE p.json
+== step 2: RUN pdn exit 0
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile p.json (given)
+VIN+  source U5.3   budget 10.000 mV   h=0.1 contact=pad
+  load U2.7         1.000 A   drop 6.813 mV   margin +3.187 mV   WITHIN
+  copper loss 6.813 mW
+  max J  F.Cu -   B.Cu 19.60 A/mm2 at (23.06, 58.87)
+  interlayer 0 of 0 vias/pads carry current
+VIN+ WITHIN BUDGET: worst load U2.7, 6.813 of 10.000 mV
+PDN WITHIN BUDGET: VIN+ WITHIN (one mesh, h=0.1: --converge for its error)
+-- stderr
+
+== files

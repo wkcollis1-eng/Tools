@@ -6,5 +6,5 @@ copper 35 um: stackup, F.Cu and B.Cu 35 um
 usage: netdrop.py [-h] [--h H] [--contact {pad,drill}] [--net [NET ...]]
                   [--t-um T_UM] [--profile PROFILE] [--self-test]
                   [board]
-netdrop.py: error: profile p.json: unknown keys ['path']; known: ['about', 'paths', 'total', 'gnd']
+netdrop.py: error: profile p.json: unknown keys ['path']; known: ['about', 'paths', 'total', 'gnd', 'pdn']
 == files

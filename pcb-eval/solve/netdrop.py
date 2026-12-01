@@ -85,16 +85,43 @@ def pads_of(T, net):
     return out
 
 
-def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
-    """Ohms between pad groups `frm` and `to` [(ref, number or None)] on `net`."""
+def pad_name(p):
+    """A pad of pads_of() as REF.N, the node name network() gives it by default."""
+    return f"{p[0]}.{p[1]}"
+
+
+def members(pads, spec):
+    """The pads of pads_of() that `spec` [(ref, number or None)] names."""
+    return [
+        p for p in pads if any(p[0] == r and (n is None or p[1] == n) for r, n in spec)
+    ]
+
+
+def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=None):
+    """Rasterise `net`'s copper on an h mm grid and build its conductance matrix.
+
+    tag(pad) names the node each pad of pads_of() belongs to (default "REF.N"); pads given one name are one
+    node. The names in `first` are numbered first, in that order, and with contact "drill" each of them is a
+    node over its drill circle only. Every via is its own node over both layers ("via@x,y", ideal).
+    Returns a dict:
+      A       conductance matrix (csr, siemens) over the used nodes
+      node    {name: row of A, or -1 when that node has no copper neighbour}
+      g, u, w one entry per conductance: g siemens between rows u and w
+      layer, j, i, axis   where it is: cell (j, i) of that layer to (j, i + 1) (axis 0) or (j + 1, i) (axis 1)
+      pu, pw  True where the u (w) end is a plain copper cell, the one at (j, i) ((j, i) + 1 along axis),
+              not a pad or via node
+      X0, Y0, h, rs       the grid's origin and pitch (mm), and ohms per square
+    Split out of solve() on 2026-11-25 so pdn.py solves the same copper (R10); solve()'s figures unchanged.
+    """
     rs = RHO / t_cu
+    tag = tag or pad_name
     segs = [s for s in kids(T, "segment") if netname(s) == net]
     if kids(T, "arc") and any(netname(a) == net for a in kids(T, "arc")):
         raise ValueError(
             f"{net} has arc tracks; this tool rasterises straight segments only"
         )
     vias = [v for v in kids(T, "via") if netname(v) == net]
-    pads = pads_of(T, net)
+    pads = pads_of(T, net) if pads is None else pads
     fills = [
         fp
         for z in kids(T, "zone")
@@ -169,30 +196,20 @@ def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
         t = np.clip((px * d[0] + py * d[1]) / max(d @ d, 1e-12), 0, 1)
         cu[L, sj, si] |= (px - t * d[0]) ** 2 + (py - t * d[1]) ** 2 <= (w / 2) ** 2
 
-    def members(spec):
-        return [
-            p
-            for p in pads
-            if any(p[0] == r and (n is None or p[1] == n) for r, n in spec)
-        ]
-
-    A_, B_ = members(frm), members(to)
-    if not A_ or not B_:
-        raise ValueError(f"{net}: no pad for {frm if not A_ else to}")
-    groups = {"SRC": [], "SNK": []}
+    groups = {lab: [] for lab in first}
     for p in pads:
         ref, n, x, y, sx, sy, kind, drill, lay = p
         sj, si, m = shape_mask(x, y, sx, sy, kind)
         for L in lay:
             cu[L, sj, si] |= m
-        tag = "SRC" if p in A_ else "SNK" if p in B_ else f"{ref}.{n}"
-        if tag in ("SRC", "SNK") and contact == "drill":
+        lab = tag(p)
+        if lab in first and contact == "drill":
             if not drill:
                 raise ValueError(
                     f"{ref}.{n} has no drill; --contact drill needs THT terminals"
                 )
             sj, si, m = shape_mask(x, y, drill, drill, "circle")
-        groups.setdefault(tag, []).extend((L, sj, si, m) for L in lay)
+        groups.setdefault(lab, []).extend((L, sj, si, m) for L in lay)
     for v in vias:
         x, y, d = (
             float(kid(v, "at")[1]),
@@ -222,18 +239,23 @@ def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
         gnode[lab] = nxt
         nxt += 1
     c3, n3 = cu, node.reshape(2, NY, NX)
-    rows, cols = [], []
+    rows, cols, where = [], [], []
     for L in (0, 1):
-        for a, b in (
-            ((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
-            ((slice(0, -1), slice(None)), (slice(1, None), slice(None))),
+        for axis, (a, b) in enumerate(
+            (
+                ((slice(None), slice(0, -1)), (slice(None), slice(1, None))),
+                ((slice(0, -1), slice(None)), (slice(1, None), slice(None))),
+            )
         ):
             ok = c3[L][a] & c3[L][b]
             u, w = n3[L][a][ok], n3[L][b][ok]
             k = u != w
             rows.append(u[k])
             cols.append(w[k])
+            jj, ii = np.nonzero(ok)  # row-major, the order the masks above take
+            where.append((np.full(k.sum(), L), jj[k], ii[k], np.full(k.sum(), axis)))
     u, w = np.concatenate(rows), np.concatenate(cols)
+    pu, pw = u < cid.size, w < cid.size
     g = np.full(u.size, 1.0 / rs)
     used = np.unique(np.concatenate([u, w]))
     remap = -np.ones(nxt, np.int64)
@@ -247,7 +269,39 @@ def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
         ),
         (M, M),
     ).tocsr()
-    s, k = remap[gnode["SRC"]], remap[gnode["SNK"]]
+    layer, j, i, axis = (np.concatenate([x[n] for x in where]) for n in range(4))
+    return {
+        "A": A,
+        "node": {lab: int(remap[n]) for lab, n in gnode.items()},
+        "g": g,
+        "u": u,
+        "w": w,
+        "layer": layer,
+        "j": j,
+        "i": i,
+        "axis": axis,
+        "pu": pu,
+        "pw": pw,
+        "X0": X0,
+        "Y0": Y0,
+        "h": h,
+        "rs": rs,
+    }
+
+
+def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
+    """Ohms between pad groups `frm` and `to` [(ref, number or None)] on `net`."""
+    pads = pads_of(T, net)
+    A_, B_ = members(pads, frm), members(pads, to)
+    if not A_ or not B_:
+        raise ValueError(f"{net}: no pad for {frm if not A_ else to}")
+
+    def tag(p):
+        return "SRC" if p in A_ else "SNK" if p in B_ else pad_name(p)
+
+    nw = network(T, net, h, t_cu, tag, contact, ("SRC", "SNK"), pads)
+    A = nw["A"]
+    s, k = nw["node"]["SRC"], nw["node"]["SNK"]
     if s < 0 or k < 0:
         raise NotConnected(f"{net}: a terminal has no copper neighbour")
     _, comp = connected_components(A, directed=False)

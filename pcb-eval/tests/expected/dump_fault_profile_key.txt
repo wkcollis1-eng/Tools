@@ -3,5 +3,5 @@
 -- stdout
 
 -- stderr
-profile p.json: unknown keys ['path']; known: ['about', 'paths', 'total', 'gnd']
+profile p.json: unknown keys ['path']; known: ['about', 'paths', 'total', 'gnd', 'pdn']
 == files

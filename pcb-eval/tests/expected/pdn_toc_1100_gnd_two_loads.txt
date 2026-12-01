@@ -1,0 +1,16 @@
+== step 1: WRITE p.json
+== step 2: RUN pdn exit 0
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile p.json (given)
+GND  source TB2   budget 5.000 mV   h=0.1 contact=pad
+  load TB1          2.000 A   drop 4.103 mV   margin +0.897 mV   WITHIN
+  load U3.2         0.100 A   drop 3.730 mV   margin +1.270 mV   WITHIN
+  copper loss 8.579 mW
+  max J  F.Cu 34.52 A/mm2 at (15.54, 25.95)   B.Cu 35.92 A/mm2 at (18.04, 25.95)
+  interlayer 93 of 100 vias/pads carry current; largest U1.GND 0.279 A, via@19.5,55.5 0.259 A, via@35.05,33.65 0.225 A, via@18.5,35.0 0.220 A, via@32.0,48.0 0.199 A
+GND WITHIN BUDGET: worst load TB1, 4.103 of 5.000 mV
+PDN WITHIN BUDGET: GND WITHIN (one mesh, h=0.1: --converge for its error)
+-- stderr
+
+== files
