@@ -14,8 +14,8 @@ Batt_SW: 0 vias
 VIN+: 0 vias
 VIN-: 0 vias
 V_Fused: 2 vias
-  via at (20.2667, 87.4167)  pad 0.6  drill 0.3  barrel 1.062 mohm
   via at (18.2333, 85.3833)  pad 0.6  drill 0.3  barrel 1.062 mohm
+  via at (20.2667, 87.4167)  pad 0.6  drill 0.3  barrel 1.062 mohm
 VIAPATH FAIL: vias on power nets: V_Fused 2. Each is in series with what changes layer through it: move the layer change to a THT pad, or size it with netdrop.py / pdn.py (barrels on)
 -- stderr
 

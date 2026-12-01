@@ -47,8 +47,15 @@ def power_nets(prof, gnd):
 
 
 def vias_on(T, net):
-    """[(x, y, pad mm, drill mm)] of every via on `net`, in file order."""
-    return [
+    """[(x, y, pad mm, drill mm)] of every via on `net`, sorted by position (x, then y).
+
+    Sorted, not file order. File order was my defect in this file's first commit (found 2026-12-01):
+    the suite case "viapath fault via hop" failed 1 run in 3. make_fault viahop gives its two new vias
+    fresh random UUIDs, and 4 runs of it saved them in either order: the via at (18.2333, 85.3833)
+    first in runs 1-2, the via at (20.2667, 87.4167) first in runs 3-4, the lower UUID first in all 4.
+    Position belongs to the board; file order belongs to the save.
+    """
+    return sorted(
         (
             float(kid(v, "at")[1]),
             float(kid(v, "at")[2]),
@@ -57,7 +64,7 @@ def vias_on(T, net):
         )
         for v in kids(T, "via")
         if netname(v) == net
-    ]
+    )
 
 
 def main():
