@@ -4,6 +4,7 @@ Standard library only, so the kicad/ and solve/ tools both import it: one copy o
 (R10). KiCad 10's Python does not wrap the stackup (GetStackupDescriptor() returns a bare SwigPyObject), so
 the board text is the only reader. Written 2026-10-08: until then every tool assumed 1 oz (35 um)."""
 
+import math
 import re
 
 RHO = 1.724e-8  # ohm.m, annealed copper at 20 C
@@ -49,3 +50,61 @@ def thickness(cu, t_um=None, option="--t-um"):
     ValueError as outer(). One copy of that line, so every tool states its copper the same way."""
     t, why = (t_um * 1e-6, option) if t_um is not None else outer(cu)
     return t, f"copper {t * 1e6:g} um: {why}"
+
+
+# -- via barrels (2026-12-01) -------------------------------------------------------------------------------
+# Until 2026-12-01 netdrop.py and pdn.py made every via one ideal node over both layers, and gnd_drop.py did
+# unless given --barrel-mohm. A via is a plated tube: its barrel is in series with every amp that changes layer
+# through it. The plating is the fab's, so it comes from the board's profile (boardprofile "fab"), never a
+# default here: OSH Park 2-layer is 1 mil, 25.4 um [S, docs.oshpark.com/services/two-layer, Copper
+# Specifications], and another fab's is not that.
+THICKNESS = re.compile(r"\(general\s*\(thickness ([0-9.]+)\)")
+
+
+def board_mm(text):
+    """The board's thickness in mm, from (general (thickness X)) in a .kicad_pcb text; None when absent."""
+    m = THICKNESS.search(text)
+    return float(m.group(1)) if m else None
+
+
+def barrel_ohm(drill_mm, length_mm, plating_um):
+    """Ohms of a plated tube [D]: R = RHO * L / (pi * (d + t) * t), its wall area pi/4 ((d + 2t)^2 - d^2) with
+    d the hole inside the plating (the finished hole), t the plating and L the board's thickness."""
+    d, L, t = drill_mm * 1e-3, length_mm * 1e-3, plating_um * 1e-6
+    return RHO * L / (math.pi * (d + t) * t)
+
+
+def barrels(fab, length_mm, drills, ideal=False, option="--ideal-vias"):
+    """(barrel, the line a tool prints about its vias): barrel(drill_mm) -> ohms, or None for ideal vias.
+
+    fab is the profile's "fab" ({"plating_um", "source"}) or None; length_mm is board_mm(text); drills are the
+    via drills (mm) the tool will solve, for the line only. A via's drill is read as its finished hole [I]:
+    KiCad's drill is what the fab is asked for, and the OSH Park page does not say whether it is finished.
+    Read as the drilled hole (plating inside it) the barrel is larger, and the line prints that too, so the
+    assumption's size is in front of the reader. No fab, or `ideal`: None and a line that says IDEAL loudly
+    and names the fix (R8). ValueError when the board gives no thickness."""
+    if ideal:
+        return None, f"vias: ideal, every via one node over both layers ({option})"
+    if fab is None:
+        return None, (
+            'vias: IDEAL - the profile has no "fab": {"plating_um": N, "source": "..."}, so every via barrel '
+            f"is 0 ohm and a layer change through a via costs nothing; add it, or give {option} to say so"
+        )
+    if length_mm is None:
+        raise ValueError(
+            f"the board file gives no (general (thickness)), which the via barrels need; give {option}"
+        )
+    t = fab["plating_um"]
+    each = (
+        ", ".join(
+            f"{d:g} mm drill {barrel_ohm(d, length_mm, t) * 1e3:.3f} mohm "
+            f"({barrel_ohm(d - 2 * t * 1e-3, length_mm, t) * 1e3:.3f} if drilled)"
+            for d in sorted(set(drills))
+        )
+        or "none on these nets"
+    )
+    return (
+        lambda d: barrel_ohm(d, length_mm, t),
+        f"vias: barrels from geometry, plating {t:g} um [{fab['source']}], board {length_mm:g} mm, "
+        f"drill read as the finished hole [I]: {each}",
+    )

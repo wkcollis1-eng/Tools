@@ -33,7 +33,7 @@ python run.py <tool> [args...]     e.g. python run.py dump board.kicad_pcb dump.
 
 Each tool's docstring gives its own arguments.
 
-`common/` holds standard-library modules that tools in more than one folder import, so each rule is written once. It holds no tools. `copper.py` reads the copper thickness from a board's stackup. `rules.py` reads the design rules from a board that a `kicad/` tool has loaded; it is handed the board, so it imports nothing from KiCad. `boardprofile.py` reads and checks a board's profile. `groundnet.py` names the ground net and checks that the board has it.
+`common/` holds standard-library modules that tools in more than one folder import, so each rule is written once. It holds no tools. `copper.py` reads the copper thickness from a board's stackup and the board's thickness, and from those and the profile's plating gives each via barrel's resistance. `rules.py` reads the design rules from a board that a `kicad/` tool has loaded; it is handed the board, so it imports nothing from KiCad. `boardprofile.py` reads and checks a board's profile. `groundnet.py` names the ground net and checks that the board has it.
 
 ## Profiles
 
@@ -45,7 +45,8 @@ Which pads a net runs between, and which pads a ground pour runs from and to, ca
   "paths": {"NET": [[["REF", "PAD"], ["REF", "PAD"]], [["REF", null]]]},
   "total": {"name": "label of the sum line", "nets": ["NET"]},
   "gnd": {"source": ["REF", null], "sink": ["REF", "PAD"], "shared": ["REF", "PAD"]},
-  "pdn": {"NET": {"source": ["REF", "PAD"], "loads": [[["REF", "PAD"], 1.5], [["REF", null], 0.2]], "budget_mv": 25}}
+  "pdn": {"NET": {"source": ["REF", "PAD"], "loads": [[["REF", "PAD"], 1.5], [["REF", null], 0.2]], "budget_mv": 25}},
+  "fab": {"plating_um": 25.4, "source": "where the plating figure comes from"}
 }
 ```
 
@@ -53,6 +54,7 @@ Which pads a net runs between, and which pads a ground pour runs from and to, ca
 - `total` (optional): the nets `tracknet.py` adds up, and the label of that line.
 - `gnd`: the GND pour's source and sink. `shared` (optional) is a pad whose drop from the source `gnd_drop.py` prints as `R_shared`. When it matches no GND pad or more than one, gnd_drop prints `R_shared   not solved` with the count. Until 2026-10-08 it left the line out without saying so; on the rev 0.8 Top Off Charger, U2.2 is not a GND pad.
 - `pdn` (2026-11-25): each rail's source pad, its loads with their currents in amps, and the most drop it may have, in mV. Read by `pdn.py`, which holds the source at 0 V, draws every load's current at once, and prints each load's drop and margin, the copper loss, the peak current density per layer and each via's current. `--converge` re-solves at 0.7h and 0.5h and judges against the mesh error. Exit 0 within budget, 1 over, 2 refused or undecided. What it leaves out and why the peak density is a locator, not a value: its docstring. Give a load its worst-case current, not a typical one.
+- `fab` (optional, 2026-12-01): the via barrels' copper plating in µm, and where that figure comes from. Both are required: a plating with no source is refused. `netdrop.py`, `pdn.py` and `gnd_drop.py` give each via a barrel of R = ρL / (π(d + t)t), with L the board thickness from `(general (thickness))`, d the drill and t the plating, and print the line `vias: barrels from geometry, ...` with a 0.3 mm drill's value. They read the drill as the finished hole [I]; the line also prints the value if it is the drilled hole. With no `fab` every via is 0 Ω, and they say so: `vias: IDEAL - the profile has no "fab" ...`. `--ideal-vias` asks for that on purpose. A board file with no thickness is refused unless `--ideal-vias` is given. OSH Park 2-layer: 25.4 µm (1 mil) [S, docs.oshpark.com/services/two-layer, Copper Specifications]. On 1.6 mm board that makes a 0.3 mm via 1.062 mΩ, or 1.259 mΩ if 0.3 mm is the drilled size [D].
 
 `dump.py`, `netdrop.py`, `gnd_drop.py` and `pdn.py` print the profile they used and whether it was given or found beside the board. `dump.py` copies the profile into the dump with its file name; `tracknet.py` reads it from there and prints that name for each dump.
 
@@ -77,6 +79,7 @@ These tools were copied as they were. What was tied to one board is now read fro
 - **Given, else `GND`, and checked against the board (2026-10-08):** the ground net in `kicad/islands.py`, `kicad/padconn.py` and `solve/gnd_drop.py`. Give it with `gnd=NAME` (gnd_drop: `--gnd NAME`). Each prints `ground net NAME (default|given)`: first in islands and padconn, after the profile line in gnd_drop. A board with no net of that name is refused, and the refusal lists the board's nets (`common/groundnet.py`). The name is not in the profile, because islands and padconn need no profile. Until then `GND` was assumed. On a board whose ground has another name, islands printed `F.Cu islands 0` and padconn printed the zones and no pads, both with exit 0. gnd_drop stopped with a traceback.
 - **All boards, as an assumption:**
   - `tracknet.py` treats vias as ideal links, because its track keys ignore the layer. Add each via barrel's resistance by hand.
+  - Until 2026-12-01, `netdrop.py` and `pdn.py` joined a via's two layers in one node, at 0 Ω, and `gnd_drop.py` did the same unless given `--barrel-mohm`. On a track that changes layer through two vias, each ideal via disc also shorts its own diameter of track, so on the Top Off Charger the hop read 4.814 mΩ, below the 4.956 mΩ of the clean track. With barrels it reads 6.938 mΩ [D]. The barrels are now on by default (see `fab` above). THT pads are still one node over both layers: a pin and its solder fill them.
 
 On another board, check these values against its `.kicad_pro` and stackup before reading a figure from these tools.
 
@@ -101,8 +104,18 @@ The suite runs every tool through `run.py` on public boards (`tests/fixtures/SOU
 - other design rules, a netclass with another clearance, and a `.kicad_dru` (viamove, inplace);
 - 70 µm copper, F.Cu and B.Cu of different thickness, and no stackup (gnd_drop, netdrop, inplace, and dump with dumpdiff and tracknet), and a dump written before `copper_um` existed (dumpdiff, tracknet);
 - the ground net renamed `GNDX`, run once without a name and once with `GNDX` given (islands, padconn, gnd_drop). Given the name, each prints the clean board's figures.
+- `viahop NET` (2026-12-01): the middle third of NET's longest track moved to the other layer, with a 0.6/0.3 mm via at each end and no refill. `netdrop.py` must read V_Fused 6.938 mΩ with barrels and 4.814 mΩ with `--ideal-vias`. The difference is 2.124 mΩ, twice the 1.062 mΩ barrel, because every amp crosses both vias [D].
 
-Profile faults need no board copy. The case writes the bad profile itself (a key the tools do not know, a pad the board lacks, one net fewer than the other dump's), or runs a board that has none (dump, tracknet, netdrop, gnd_drop, pdn). `pdn.py`'s cases write their own rails, so the fixture profile, which `dump.py` copies into the dump cases, is unchanged. They cover a load at a current that puts the rail over budget (exit 1), a budget inside the mesh error (UNDECIDED, exit 2), a load pad that is not on the net, a load of 0 A, and a profile with no `pdn`. The clean case checks that VIN+ at 1 A reads netdrop's VIN+ resistance, 6.813 mV for 6.813 mohm, as the shared `network()` requires.
+Profile faults need no board copy. The case writes the bad profile itself (a key the tools do not know, a pad the board lacks, one net fewer than the other dump's), or runs a board that has none (dump, tracknet, netdrop, gnd_drop, pdn). `pdn.py`'s cases write their own rails, so the fixture profile, which `dump.py` copies into the dump cases, is unchanged. They cover a load at a current that puts the rail over budget (exit 1), a budget inside the mesh error (UNDECIDED, exit 2), a load pad that is not on the net, a load of 0 A, and a profile with no `pdn`. `pdn.py --self-test` also checks that one via with a barrel adds R_b to a load's drop, and two in parallel add R_b/2. The clean case checks that VIN+ at 1 A reads netdrop's VIN+ resistance, 6.813 mV for 6.813 mohm, as the shared `network()` requires.
+
+The barrel cases (2026-12-01) check four things:
+
+- `gnd_drop.py` reads the same pour from the profile's plating and from `--barrel-mohm` at the same value: 2.0364 mΩ, up from 1.9645 mΩ with ideal vias [D].
+- A `fab` without a source is refused.
+- A board file with its thickness removed is refused.
+- Every case with no `fab` prints the IDEAL line.
+
+WRITE steps write UTF-8: the board file has `±` in it, and Windows' default cp1252 broke the read.
 
 Each fault case names a pattern its output must contain. The clean case beside it must not contain that pattern. `--record` will not write a case whose patterns fail.
 

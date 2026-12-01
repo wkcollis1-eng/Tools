@@ -1,0 +1,15 @@
+== step 1: KPY make_fault.py exit 0
+-- stdout
+viahop: V_Fused 1.50 mm track, middle third (18.23,85.38)-(20.27,87.42) moved to B.Cu, 0.6/0.3 via at each end
+-- stderr
+
+== step 2: WRITE p.json
+== step 3: RUN netdrop exit 0
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile p.json (given)
+vias: ideal, every via one node over both layers (--ideal-vias)
+V_Fused      4.814 mohm   h=0.1 contact=pad
+-- stderr
+
+== files

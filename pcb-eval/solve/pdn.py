@@ -7,6 +7,7 @@ each load pad draws its current at once, so a trunk shared by two loads carries 
   copper loss  sum of I x drop over the loads, the copper's I^2 R
   max J        the largest current density on each layer, in A/mm2, and where it is
   interlayer   the current each via, and each THT pad that is not a terminal, carries between the layers
+  vias         (third line) each via's barrel resistance, or IDEAL; see netdrop.py and common/copper.py
 netdrop.py gives one path's resistance at 1 A; this gives every load's drop at its own current, together.
 On one load at 1 A the two print the same number (tests: VIN+ of toc_1100). Written 2026-11-25.
 
@@ -25,15 +26,16 @@ inside bend, a pad's corner), so its maximum grows as h shrinks. It is averaged 
 reported only in plain copper, never inside a pad or via (an ideal node there). There is no J limit:
 choose one from the board's own thermal rule.
 
-Leaves out what netdrop.py leaves out: solder joints, pins, sockets and connectors; via barrel resistance
-(a via is one ideal node over both layers); temperature (RHO is at 20 C); inner layers (F.Cu and B.Cu only);
-arc tracks (refused). A load is a fixed current, its worst case: give that, not a typical draw.
+Leaves out what netdrop.py leaves out: solder joints, pins, sockets and connectors; temperature (RHO is at
+20 C); inner layers (F.Cu and B.Cu only); arc tracks (refused). A load is a fixed current, its worst case:
+give that, not a typical draw. Via barrels are in (2026-12-01; until then every via was one ideal node over
+both layers): from the profile's "fab" plating, IDEAL without it or with --ideal-vias.
 
 Exit 0 every rail WITHIN, 1 a rail OVER, 2 refused or UNDECIDED (that wins over 1).
 
 usage:
   python pdn.py <board> [--h 0.05] [--contact pad|drill] [--net NET ...] [--t-um N] [--profile FILE]
-                [--converge] [--tol 0.01]
+                [--converge] [--tol 0.01] [--ideal-vias]
   python pdn.py --self-test
 """
 
@@ -46,7 +48,7 @@ import scipy.sparse.linalg as spla
 from scipy.sparse.csgraph import connected_components
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gnd_drop import RHO, pad_ids, parse  # noqa: E402
+from gnd_drop import RHO, kid, kids, netname, pad_ids, parse  # noqa: E402
 from netdrop import (  # noqa: E402
     NotConnected,
     members,
@@ -65,13 +67,13 @@ import copper  # noqa: E402  (one copy of how a board's copper thickness is read
 from boardprofile import label  # noqa: E402
 
 
-def rail(T, net, source, loads, h=0.05, contact="pad", t_cu=35e-6):
+def rail(T, net, source, loads, h=0.05, contact="pad", t_cu=35e-6, barrel=None):
     """Solve one rail: `source` (ref, pad or None) at 0 V, each of `loads` [(pad spec, amps)] drawing its amps.
 
     Returns {"drops": [volts per load], "loss": watts, "loss_edges": watts summed over the conductances (the
     same number, a check), "jmax": {layer: (A/mm2, x, y) or None}, "inter": [(node name, amps F.Cu -> B.Cu)]}.
     Raises ValueError for a pad the net lacks or one named by two terminals, NotConnected for a load the
-    source's copper does not reach.
+    source's copper does not reach. barrel is network()'s: None for ideal vias, else drill mm -> ohms.
     """
     pads = pads_of(T, net)
     terms = [("source", source)] + [("load", spec) for spec, _ in loads]
@@ -96,6 +98,7 @@ def rail(T, net, source, loads, h=0.05, contact="pad", t_cu=35e-6):
         contact,
         first,
         pads,
+        barrel,
     )
     A, node = nw["A"], nw["node"]
     rows = [node[n] for n in first]
@@ -152,11 +155,16 @@ def rail(T, net, source, loads, h=0.05, contact="pad", t_cu=35e-6):
             nw["X0"] + (cell[2, r] + 0.5) * h,
             nw["Y0"] + (cell[1, r] + 0.5) * h,
         )
-    # interlayer: what F.Cu copper delivers into each via / non-terminal pad node goes on to B.Cu
+    # interlayer: what F.Cu copper delivers into each via / non-terminal pad node goes on to B.Cu; with
+    # barrels a via's F.Cu node ("via@x,y") is the one F.Cu copper feeds, and its "/B" node is left out
     f = lay == 0
     into = np.bincount(w[f], cur[f], M) - np.bincount(u[f], cur[f], M)
     inter = sorted(
-        ((n, into[r]) for n, r in node.items() if r >= 0 and n not in first),
+        (
+            (n, into[r])
+            for n, r in node.items()
+            if r >= 0 and n not in first and not n.endswith("/B")
+        ),
         key=lambda t: -abs(t[1]),
     )
     return {
@@ -181,9 +189,9 @@ def judge(drop, budget, err=None):
     return "WITHIN" if drop <= budget else "OVER"
 
 
-def check(T, net, source, loads, budget, hs, contact, t_cu, tol):
+def check(T, net, source, loads, budget, hs, contact, t_cu, tol, barrel=None):
     """Print one rail, solved at each h of `hs` (judged on the last); return WITHIN, OVER or UNDECIDED."""
-    res = [rail(T, net, source, loads, h, contact, t_cu) for h in hs]
+    res = [rail(T, net, source, loads, h, contact, t_cu, barrel) for h in hs]
     mesh = "/".join(f"{h:g}" for h in hs)
     print(
         f"{net}  source {label(source)}   budget {budget:.3f} mV   h={mesh} contact={contact}"
@@ -328,6 +336,33 @@ def self_test():
                 1e-6,
             )
         ok &= len(vi) == len(vias)
+        # 2b (2026-12-01): with barrels each via is F.Cu and B.Cu nodes in series through R_b, so the drop
+        # rises by exactly R_b x 1 A for one via and R_b / 2 for two mirrored ones (each carries 0.5 A, and
+        # the copper either side sees the same currents as before), and each via still carries 1/n A
+        rb = copper.barrel_ohm(0.3, 1.6, 25.4)
+        rv = rail(T, "N", ("A", None), [(("B", None), 1.0)], 0.05, barrel=lambda d: rb)
+        close(
+            f"{len(vias)} via(s): drop with barrels - ideal = R_b / n",
+            rv["drops"][0] - r["drops"][0],
+            rb / len(vias),
+            1e-6,
+        )
+        close(
+            f"{len(vias)} via(s) with barrels: loss = sum g dV^2",
+            rv["loss_edges"],
+            rv["loss"],
+            1e-9,
+        )
+        vb = [(n, a) for n, a in rv["inter"] if n.startswith("via@")]
+        for n, a in vb:
+            close(
+                f"{len(vias)} via(s) with barrels: {n} amps", a, 1.0 / len(vias), 1e-6
+            )
+        good = len(vb) == len(vias) and not any(n.endswith("/B") for n, _ in vb)
+        ok &= good
+        print(
+            f"{len(vias)} via(s) with barrels: {len(vb)} via nodes listed, no /B: {'ok' if good else 'WRONG'}"
+        )
     # 3: refusals, each of which must fire
     T = synth([("A", 0), ("B", L1), ("C", L2)], [(0, L1, "F.Cu"), (8, L2, "F.Cu")])
     for name, src, loads, exc in (
@@ -410,6 +445,11 @@ def main():
         default=0.01,
         help="--converge: flag a drop UNSETTLED when its last shift is more than this fraction of it",
     )
+    ap.add_argument(
+        "--ideal-vias",
+        action="store_true",
+        help="every via one node over both layers (default: barrels from the profile's fab plating)",
+    )
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -442,13 +482,35 @@ def main():
             f"--net {' '.join(lost)}: not in the profile's pdn ({', '.join(rails)})"
         )
     print(f"profile {ppath} ({how})")
+    drills = [float(kid(v, "drill")[1]) for v in kids(T, "via") if netname(v) in nets]
+    try:
+        barrel, vline = copper.barrels(
+            prof.get("fab"), copper.board_mm(text), drills, a.ideal_vias
+        )
+    except ValueError as e:
+        ap.error(str(e))
+    print(vline)
     hs = (a.h, round(0.7 * a.h, 4), round(0.5 * a.h, 4)) if a.converge else (a.h,)
     out = []
     for net in nets:
         source, loads, budget = rails[net]
         try:
             out.append(
-                (net, check(T, net, source, loads, budget, hs, a.contact, t_cu, a.tol))
+                (
+                    net,
+                    check(
+                        T,
+                        net,
+                        source,
+                        loads,
+                        budget,
+                        hs,
+                        a.contact,
+                        t_cu,
+                        a.tol,
+                        barrel,
+                    ),
+                )
             )
         except (NotConnected, ValueError) as e:
             print(f"{net} REFUSED: {e}")

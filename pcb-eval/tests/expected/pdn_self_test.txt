@@ -15,8 +15,17 @@ strip h=0.05 max J at x 1.225, in the A-B section: ok
   (continuum drop C 2.7091 mV, grid 2.7399 mV)
 strip h=0.05 1 A drop = netdrop ohms: 0.00248748571 vs 0.00248748571 ok
 1 via(s): via 0 F.Cu -> B.Cu amps: 1 vs 1 ok
+1 via(s): drop with barrels - ideal = R_b / n: 0.00106232183 vs 0.00106232183 ok
+1 via(s) with barrels: loss = sum g dV^2: 0.0032837646 vs 0.0032837646 ok
+1 via(s) with barrels: via@5.0,0.0 amps: 1 vs 1 ok
+1 via(s) with barrels: 1 via nodes listed, no /B: ok
 2 via(s): via 0 F.Cu -> B.Cu amps: 0.5 vs 0.5 ok
 2 via(s): via 1 F.Cu -> B.Cu amps: 0.5 vs 0.5 ok
+2 via(s): drop with barrels - ideal = R_b / n: 0.000531160915 vs 0.000531160915 ok
+2 via(s) with barrels: loss = sum g dV^2: 0.00266520451 vs 0.00266520451 ok
+2 via(s) with barrels: via@5.0,0.5 amps: 0.5 vs 0.5 ok
+2 via(s) with barrels: via@5.0,-0.5 amps: 0.5 vs 0.5 ok
+2 via(s) with barrels: 2 via nodes listed, no /B: ok
 no pad D: refused (N: no pad for load D on this net)
 cut track to C: refused (N: load C is not joined to source A by copper)
 A in two terminals: refused (N: pad A.1 is in two terminals (source A and load A))

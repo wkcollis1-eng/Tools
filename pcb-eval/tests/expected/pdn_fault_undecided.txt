@@ -3,6 +3,7 @@
 -- stdout
 copper 35 um: stackup, F.Cu and B.Cu 35 um
 profile p.json (given)
+vias: IDEAL - the profile has no "fab": {"plating_um": N, "source": "..."}, so every via barrel is 0 ohm and a layer change through a via costs nothing; add it, or give --ideal-vias to say so
 VIN+  source U5.3   budget 6.780 mV   h=0.1/0.07/0.05 contact=pad
   load U2.7         1.000 A   drop 6.813 / 6.760 / 6.762 mV   spread 0.053 mV   error ~0.053 mV   margin +0.018 mV   UNDECIDED
   copper loss 6.762 mW at h=0.05

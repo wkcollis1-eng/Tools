@@ -1,0 +1,31 @@
+== step 1: RUN gnd_drop exit 0
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile {F}/toc_1100.pcb-eval.json (beside the board)
+ground net GND (default)
+vias: every barrel 1.06232 mohm (--barrel-mohm)
+h=0.1 mm  t=35 um  Rs=0.4926 mohm/sq  barrel=1.06 mohm  cells F=128826 B=158082  unknowns=273185  components=1  solve {t}s
+source TB2.2@(16.79,24.50)  sink TB1.1@(17.50,68.50)
+  TB2.2@(16.79,24.50)                  2.0364 mohm
+  NT1.1@(17.54,25.17)                  2.0364 mohm
+  C2.1@(16.50,31.50)                   1.6190 mohm
+  C3.1@(24.31,49.72)                   0.8456 mohm
+  U1.GND@(29.36,53.11)                 0.6571 mohm
+  U4.2@(36.04,58.61)                   0.4460 mohm
+  U4.3@(33.50,58.61)                   0.4326 mohm
+  U4.4@(30.96,58.61)                   0.4308 mohm
+  U5.2@(34.49,63.30)                   0.3998 mohm
+  U5.4@(24.33,63.30)                   0.2883 mohm
+  U4.9@(33.50,76.39)                   0.2679 mohm
+  U4.10@(30.96,76.39)                  0.2647 mohm
+  LED.1@(18.50,61.50)                  0.2634 mohm
+  C1.2@(33.30,93.50)                   0.2269 mohm
+  U3.2@(29.80,93.46)                   0.2222 mohm
+  C5.1@(26.30,94.46)                   0.2173 mohm
+  C4.2@(19.80,92.46)                   0.2123 mohm
+  TB1.1@(17.50,68.50)                  0.0000 mohm
+R_shared   not solved: the profile's gnd.shared U2.2 matches 0 GND pads [], not 1
+whole pour V(TB2.2@(16.79,24.50)) - V(TB1.1@(17.50,68.50)) = 2.0364 mohm
+-- stderr
+
+== files

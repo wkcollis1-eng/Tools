@@ -10,8 +10,13 @@ end cap covers.
 Contact model at the source and sink pads (--contact):
   pad    the whole pad copper is one equipotential node: a solder-filled joint (gnd_drop's model)
   drill  only the drill circle is (the pin); the annular ring is ordinary copper
-A soldered THT pin lies between the two [I]. Every other pad of the net, and every via, ties F.Cu to
-B.Cu over its own copper as one ideal node. Leaves out solder joints, pins, socket contacts, modules.
+A soldered THT pin lies between the two [I]. Every other pad of the net ties F.Cu to B.Cu over its own
+copper as one ideal node (a pin and solder fill it). Leaves out solder joints, pins, socket contacts, modules.
+
+Vias (2026-12-01): each via is two nodes, its F.Cu and its B.Cu copper, joined by its barrel's resistance
+from the board's thickness, the via's drill and the profile's "fab" plating (common/copper.barrels), printed
+third. A profile without "fab" gets ideal vias (one node over both layers, as every via was until
+2026-12-01) and a line that says IDEAL; --ideal-vias asks for that.
 
 The copper thickness is the board's own, from its stackup (common/copper.py), and is printed first;
 --t-um overrides it. Until 2026-10-08 it was 35 um, fixed.
@@ -21,6 +26,7 @@ some of them. Until 2026-10-08 they were tracknet.py's PATHS, the Top Off Charge
 
 usage:
   python netdrop.py <board> [--h 0.05] [--contact pad|drill] [--net NET ...] [--t-um N] [--profile FILE]
+                    [--ideal-vias]
   python netdrop.py --self-test
 """
 
@@ -97,17 +103,30 @@ def members(pads, spec):
     ]
 
 
-def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=None):
+def network(
+    T,
+    net,
+    h=0.05,
+    t_cu=35e-6,
+    tag=None,
+    contact="pad",
+    first=(),
+    pads=None,
+    barrel=None,
+):
     """Rasterise `net`'s copper on an h mm grid and build its conductance matrix.
 
     tag(pad) names the node each pad of pads_of() belongs to (default "REF.N"); pads given one name are one
     node. The names in `first` are numbered first, in that order, and with contact "drill" each of them is a
-    node over its drill circle only. Every via is its own node over both layers ("via@x,y", ideal).
+    node over its drill circle only. Every via is its own node over both layers ("via@x,y", ideal) when
+    barrel is None; else barrel(drill mm) -> ohms, and the via is two nodes, "via@x,y" its F.Cu copper and
+    "via@x,y/B" its B.Cu copper, joined by one conductance of 1 / barrel (layer 2, 2026-12-01).
     Returns a dict:
       A       conductance matrix (csr, siemens) over the used nodes
       node    {name: row of A, or -1 when that node has no copper neighbour}
       g, u, w one entry per conductance: g siemens between rows u and w
-      layer, j, i, axis   where it is: cell (j, i) of that layer to (j, i + 1) (axis 0) or (j + 1, i) (axis 1)
+      layer, j, i, axis   where it is: cell (j, i) of that layer to (j, i + 1) (axis 0) or (j + 1, i) (axis 1);
+              layer 2 is a via barrel, F.Cu (u) to B.Cu (w), and its j, i, axis mean nothing
       pu, pw  True where the u (w) end is a plain copper cell, the one at (j, i) ((j, i) + 1 along axis),
               not a pad or via node
       X0, Y0, h, rs       the grid's origin and pitch (mm), and ohms per square
@@ -210,6 +229,7 @@ def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=
                 )
             sj, si, m = shape_mask(x, y, drill, drill, "circle")
         groups.setdefault(lab, []).extend((L, sj, si, m) for L in lay)
+    tubes = []  # (F.Cu label, B.Cu label, ohms), one per via barrel
     for v in vias:
         x, y, d = (
             float(kid(v, "at")[1]),
@@ -219,7 +239,14 @@ def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=
         sj, si, m = shape_mask(x, y, d, d, "circle")
         cu[0, sj, si] |= m
         cu[1, sj, si] |= m
-        groups[f"via@{x},{y}"] = [(0, sj, si, m), (1, sj, si, m)]
+        if barrel is None:
+            groups[f"via@{x},{y}"] = [(0, sj, si, m), (1, sj, si, m)]
+        else:
+            groups[f"via@{x},{y}"] = [(0, sj, si, m)]
+            groups[f"via@{x},{y}/B"] = [(1, sj, si, m)]
+            tubes.append(
+                (f"via@{x},{y}", f"via@{x},{y}/B", barrel(float(kid(v, "drill")[1])))
+            )
 
     N = NY * NX
     node = np.full(2 * N, -1, np.int64)
@@ -254,9 +281,16 @@ def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=
             cols.append(w[k])
             jj, ii = np.nonzero(ok)  # row-major, the order the masks above take
             where.append((np.full(k.sum(), L), jj[k], ii[k], np.full(k.sum(), axis)))
+    g = [np.full(sum(r.size for r in rows), 1.0 / rs)]
+    if tubes:
+        rows.append(np.array([gnode[a] for a, _, _ in tubes], np.int64))
+        cols.append(np.array([gnode[b] for _, b, _ in tubes], np.int64))
+        g.append(np.array([1.0 / r for _, _, r in tubes]))
+        z = np.zeros(len(tubes), np.int64)
+        where.append((np.full(len(tubes), 2), z, z, z))
     u, w = np.concatenate(rows), np.concatenate(cols)
     pu, pw = u < cid.size, w < cid.size
-    g = np.full(u.size, 1.0 / rs)
+    g = np.concatenate(g)
     used = np.unique(np.concatenate([u, w]))
     remap = -np.ones(nxt, np.int64)
     remap[used] = np.arange(used.size)
@@ -289,7 +323,7 @@ def network(T, net, h=0.05, t_cu=35e-6, tag=None, contact="pad", first=(), pads=
     }
 
 
-def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
+def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6, barrel=None):
     """Ohms between pad groups `frm` and `to` [(ref, number or None)] on `net`."""
     pads = pads_of(T, net)
     A_, B_ = members(pads, frm), members(pads, to)
@@ -299,7 +333,7 @@ def solve(T, net, frm, to, h=0.05, contact="pad", t_cu=35e-6):
     def tag(p):
         return "SRC" if p in A_ else "SNK" if p in B_ else pad_name(p)
 
-    nw = network(T, net, h, t_cu, tag, contact, ("SRC", "SNK"), pads)
+    nw = network(T, net, h, t_cu, tag, contact, ("SRC", "SNK"), pads, barrel)
     A = nw["A"]
     s, k = nw["node"]["SRC"], nw["node"]["SNK"]
     if s < 0 or k < 0:
@@ -392,6 +426,11 @@ def main():
         default=None,
         help="the board's profile json (default: <board stem>.pcb-eval.json beside it)",
     )
+    ap.add_argument(
+        "--ideal-vias",
+        action="store_true",
+        help="every via one node over both layers (default: barrels from the profile's fab plating)",
+    )
     ap.add_argument("--self-test", action="store_true")
     a = ap.parse_args()
     if a.self_test:
@@ -423,10 +462,18 @@ def main():
             f"--net {' '.join(lost)}: not in the profile's paths ({', '.join(paths)})"
         )
     print(f"profile {ppath} ({how})")
+    drills = [float(kid(v, "drill")[1]) for v in kids(T, "via") if netname(v) in nets]
+    try:
+        barrel, vline = copper.barrels(
+            prof.get("fab"), copper.board_mm(text), drills, a.ideal_vias
+        )
+    except ValueError as e:
+        ap.error(str(e))
+    print(vline)
     for net in nets:
         frm, to = paths[net]
         try:
-            r = solve(T, net, frm, to, a.h, a.contact, t_cu)
+            r = solve(T, net, frm, to, a.h, a.contact, t_cu, barrel)
             print(f"{net:9} {r * 1e3:8.3f} mohm   h={a.h} contact={a.contact}")
         except (NotConnected, ValueError) as e:
             print(f"{net:9}  REFUSED: {e}")

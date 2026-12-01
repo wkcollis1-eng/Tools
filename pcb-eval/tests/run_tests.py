@@ -109,6 +109,35 @@ def pdn_prof(**vin):
 PDN_RUN = ["RUN", "pdn", T1100, "--h", "0.1", "--profile", "p.json"]
 PDN_BAD = r"OVER|REFUSED|UNDECIDED|UNSETTLED"
 PDN_NONE = r"^PDN "  # the verdict line: absent when the profile is refused before any rail is solved
+# Via barrels (2026-12-01, common/copper.barrels). No "fab" in a profile must be said (R8): every profile above
+# has none, so every netdrop, pdn and gnd_drop case prints VIAS_IDEAL. FAB_PROF is TOC_PROF with a plating.
+VIAS_IDEAL = r'^vias: IDEAL - the profile has no "fab"'
+VIAS_GEO = r"^vias: barrels from geometry, plating 25\.4 um \[.*\]: 0\.3 mm drill 1\.062 mohm \(1\.259 if drilled\)"
+FAB_PROF = json.dumps(
+    {
+        **TOC_PROF,
+        "fab": {"plating_um": 25.4, "source": "test value, OSH Park 2-layer 1 mil"},
+    }
+)
+with open(os.path.join(F, "toc_1100.kicad_pcb"), encoding="utf-8") as _f:
+    # the board without its thickness, which the barrels need: refused, not given a default
+    NO_THICK, _n = re.subn(
+        r"(\(general\s*)\(thickness [0-9.]+\)", r"\1", _f.read(), count=1
+    )
+    assert _n == 1
+HOP = ["KPY", "make_fault.py", "viahop", T1100, "f.kicad_pcb", "V_Fused"]
+HOP_RUN = [
+    "RUN",
+    "netdrop",
+    "f.kicad_pcb",
+    "--h",
+    "0.1",
+    "--net",
+    "V_Fused",
+    "--profile",
+    "p.json",
+]
+WHOLE = r"^whole pour V\(TB2\.2@\(16\.79,24\.50\)\) - V\(TB1\.1@\(17\.50,68\.50\)\) = %s mohm$"
 PROF_NETS = json.dumps(
     {
         **TOC_PROF,
@@ -552,7 +581,12 @@ CASES = [
         "netdrop toc_1100",
         [["RUN", "netdrop", T1100, "--h", "0.1"]],
         [],
-        [(CU_STACK % {"t": 35}, True), (PROF_BESIDE, True), (NO_PROF, False)],
+        [
+            (CU_STACK % {"t": 35}, True),
+            (PROF_BESIDE, True),
+            (NO_PROF, False),
+            (VIAS_IDEAL, True),
+        ],
     ),
     (
         "netdrop toc_1100 t-um 70",
@@ -628,6 +662,7 @@ CASES = [
             (r"^  load U2\.7 +1\.000 A   drop 6\.813 mV ", True),
             (r"^PDN WITHIN BUDGET: VIN\+ WITHIN \(one mesh, h=0\.1: ", True),
             (PDN_BAD, False),
+            (VIAS_IDEAL, True),
         ],
     ),
     (
@@ -723,6 +758,8 @@ CASES = [
             (PROF_BESIDE, True),
             (NO_PROF, False),
             (GND_DEFAULT, True),
+            (VIAS_IDEAL, True),
+            (WHOLE % r"1\.9645", True),
             # the Kelvin layout has no GND pad U2.2: said, no longer skipped in silence (O16)
             (
                 r"^R_shared   not solved: the profile's gnd\.shared U2\.2 matches 0 GND pads \[\], not 1$",
@@ -810,6 +847,93 @@ CASES = [
         [],
         [(r"SELF-TEST PASSED", True)],
     ),
+    # barrels (2026-12-01): every amp of the V_Fused hop crosses both vias, so with barrels it reads exactly
+    # 2 R_b (2 x 1.0623 mohm: 0.3 mm drill, 1.6 mm board, 25.4 um) above ideal vias, 6.938 vs 4.814 mohm.
+    # Ideal vias read the hop BELOW the clean board's 4.956 (netdrop_toc_1100.txt): each ideal via disk
+    # shorts 0.6 mm of track, the error the barrels remove.
+    (
+        "barrel via hop netdrop",
+        [HOP, ["WRITE", "p.json", FAB_PROF], HOP_RUN],
+        [],
+        [(VIAS_GEO, True), (r"^V_Fused +6\.938 mohm ", True)],
+    ),
+    (
+        "barrel via hop netdrop ideal",
+        [HOP, ["WRITE", "p.json", FAB_PROF], HOP_RUN + ["--ideal-vias"]],
+        [],
+        [
+            (
+                r"^vias: ideal, every via one node over both layers \(--ideal-vias\)$",
+                True,
+            ),
+            (r"^V_Fused +4\.814 mohm ", True),
+        ],
+    ),
+    # gnd_drop: the profile's plating and --barrel-mohm at the same 1.0623 mohm must solve the same pour
+    (
+        "barrel gnd_drop fab",
+        [
+            ["WRITE", "p.json", FAB_PROF],
+            ["RUN", "gnd_drop", T1100, "--h", "0.1", "--profile", "p.json"],
+        ],
+        [],
+        [
+            (VIAS_GEO, True),
+            (r"  barrel=1\.06 mohm  ", True),
+            (WHOLE % r"2\.0364", True),
+        ],
+    ),
+    (
+        "barrel gnd_drop barrel-mohm",
+        [
+            [
+                "RUN",
+                "gnd_drop",
+                T1100,
+                "--h",
+                "0.1",
+                "--barrel-mohm",
+                "1.0623218304901156",
+            ]
+        ],
+        [],
+        [
+            (r"^vias: every barrel 1\.06232 mohm \(--barrel-mohm\)$", True),
+            (WHOLE % r"2\.0364", True),
+        ],
+    ),
+    (
+        "barrel fault fab no source",
+        [
+            ["WRITE", "p.json", json.dumps({**TOC_PROF, "fab": {"plating_um": 25.4}})],
+            ["RUN", "netdrop", T1100, "--h", "0.1", "--profile", "p.json"],
+        ],
+        [],
+        [
+            (
+                r'fab is not \{"plating_um": um > 0 and < 1000, "source": "non-empty text"\}',
+                True,
+            ),
+            (r"mohm   h=", False),
+        ],
+    ),
+    (
+        "barrel fault no thickness",
+        [
+            ["WRITE", "f.kicad_pcb", NO_THICK],
+            ["WRITE", "p.json", FAB_PROF],
+            ["RUN", "netdrop", "f.kicad_pcb", "--h", "0.1", "--profile", "p.json"],
+        ],
+        [],
+        [
+            (
+                r"the board file gives no \(general \(thickness\)\), which the via barrels need; "
+                r"give --ideal-vias",
+                True,
+            ),
+            (r"mohm   h=", False),
+        ],
+    ),
     ("run.py unknown tool", [["RUN", "nosuchtool"]], [], []),
 ]
 
@@ -843,7 +967,11 @@ def run_case(steps, outs):
         parts, last = [], ""
         for i, step in enumerate(steps, 1):
             if step[0] == "WRITE":
-                with open(os.path.join(tmp, step[1]), "w", newline="\n") as fh:
+                # utf-8 (2026-12-01): the default is cp1252 here, which wrote a board's "±" as one byte
+                # the tools then refused to read; every WRITE before was ascii json, unchanged by this
+                with open(
+                    os.path.join(tmp, step[1]), "w", encoding="utf-8", newline="\n"
+                ) as fh:
                     fh.write(step[2])
                 parts.append(f"== step {i}: WRITE {step[1]}")
                 continue

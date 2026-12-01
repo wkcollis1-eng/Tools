@@ -7,6 +7,7 @@ copper: none
 -- stdout
 copper 35 um: no stackup in the board, 35 um assumed
 profile {F}/toc_1100.pcb-eval.json (given)
+vias: IDEAL - the profile has no "fab": {"plating_um": N, "source": "..."}, so every via barrel is 0 ohm and a layer change through a via costs nothing; add it, or give --ideal-vias to say so
 BATT_RAW     0.827 mohm   h=0.1 contact=pad
 Batt_SW      1.270 mohm   h=0.1 contact=pad
 VIN+         6.813 mohm   h=0.1 contact=pad

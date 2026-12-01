@@ -11,7 +11,10 @@ gnd_drop.py's TB2, TB1 and U2.2.
    "total": {"name": "label", "nets": ["NET", ...]},  tracknet.py's sum line
    "gnd": {"source": ["REF", "PAD" or null], "sink": [...], "shared": [...]},  1 A in, 1 A out; shared optional
    "pdn": {"NET": {"source": ["REF", "PAD" or null], "loads": [[["REF", "PAD" or null], amps], ...],
-                   "budget_mv": mV}, ...}}  pdn.py: each load draws its amps from the source (2026-11-25)
+                   "budget_mv": mV}, ...},  pdn.py: each load draws its amps from the source (2026-11-25)
+   "fab": {"plating_um": um, "source": "where the figure is from"}}  the via plating, so netdrop, pdn and
+                   gnd_drop give each via barrel its resistance (copper.barrels, 2026-12-01); without it
+                   they say IDEAL and treat a via as 0 ohm
 
 A null PAD means every pad of REF on the net. A tool refuses a profile without the key it uses. Any other
 key is refused, so a misspelt one is not silently ignored. Written 2026-10-08."""
@@ -19,7 +22,7 @@ key is refused, so a misspelt one is not silently ignored. Written 2026-10-08.""
 import json
 import os
 
-KEYS = ("about", "paths", "total", "gnd", "pdn")
+KEYS = ("about", "paths", "total", "gnd", "pdn", "fab")
 PDN_KEYS = {"source", "loads", "budget_mv"}
 
 
@@ -131,6 +134,20 @@ def validate(prof, where):
                 _pad(ld[0], f"{at}.loads")
             if not _amps(r["budget_mv"]):
                 raise ValueError(f"{at}.budget_mv is not a number > 0")
+    f = prof.get("fab")
+    if f is not None:
+        # the source is required: a plating figure with no document behind it is a guess (R15)
+        if not (
+            isinstance(f, dict)
+            and set(f) == {"plating_um", "source"}
+            and _amps(f["plating_um"])
+            and f["plating_um"] < 1000
+            and isinstance(f["source"], str)
+            and f["source"].strip()
+        ):
+            raise ValueError(
+                f'{where}: fab is not {{"plating_um": um > 0 and < 1000, "source": "non-empty text"}}'
+            )
 
 
 def need(prof, key, path, tool):

@@ -3,6 +3,7 @@
 -- stdout
 copper 35 um: stackup, F.Cu and B.Cu 35 um
 profile p.json (given)
+vias: IDEAL - the profile has no "fab": {"plating_um": N, "source": "..."}, so every via barrel is 0 ohm and a layer change through a via costs nothing; add it, or give --ideal-vias to say so
 VIN+ REFUSED: VIN+: no pad for load U4.11 on this net
 PDN REFUSED: VIN+ REFUSED (one mesh, h=0.1: --converge for its error)
 -- stderr

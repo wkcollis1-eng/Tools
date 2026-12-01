@@ -4,7 +4,7 @@ copper 35 um: stackup, F.Cu and B.Cu 35 um
 -- stderr
 usage: pdn.py [-h] [--h H] [--contact {pad,drill}] [--net [NET ...]]
               [--t-um T_UM] [--profile PROFILE] [--converge] [--tol TOL]
-              [--self-test]
+              [--ideal-vias] [--self-test]
               [board]
 pdn.py: error: no profile: no {F}/ups_tht.pcb-eval.json; write one there or give --profile FILE
 == files

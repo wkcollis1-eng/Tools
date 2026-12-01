@@ -1,0 +1,13 @@
+== step 1: WRITE f.kicad_pcb
+== step 2: WRITE p.json
+== step 3: RUN netdrop exit 2
+-- stdout
+copper 35 um: stackup, F.Cu and B.Cu 35 um
+profile p.json (given)
+-- stderr
+usage: netdrop.py [-h] [--h H] [--contact {pad,drill}] [--net [NET ...]]
+                  [--t-um T_UM] [--profile PROFILE] [--ideal-vias]
+                  [--self-test]
+                  [board]
+netdrop.py: error: the board file gives no (general (thickness)), which the via barrels need; give --ideal-vias
+== files

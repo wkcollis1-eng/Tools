@@ -16,12 +16,19 @@ amp is printed in milliohms, followed by the two figures section 7.3 uses:
 
 The model includes the zone fills as saved in the board file (refill the zones in
 KiCad before saving), the GND tracks, the through-hole GND pads (both layers, each
-pad one node) and the GND vias (ideal, or F/B pairs joined by --barrel-mohm). It
-leaves out the modules, socket contacts, solder joints and temperature.
+pad one node) and the GND vias, each an F.Cu and a B.Cu node joined by its barrel.
+It leaves out the modules, socket contacts, solder joints and temperature.
+
+The via barrels (2026-12-01) come from the board's thickness, each via's drill and the
+profile's "fab" plating (common/copper.barrels), printed fourth; a profile without
+"fab" gets ideal vias (one node over both layers) and a line that says IDEAL.
+--barrel-mohm gives every via one barrel instead, --ideal-vias none. Until 2026-12-01
+the vias were ideal unless --barrel-mohm was given.
 
 usage:
   python gnd_drop.py "Top Off Charger- Oct 2026.kicad_pcb" [--h 0.1]
-                     [--barrel-mohm 0] [--t-um N] [--profile FILE] [--gnd NAME]
+                     [--barrel-mohm R | --ideal-vias] [--t-um N] [--profile FILE]
+                     [--gnd NAME]
   python gnd_drop.py --self-test
 
 The copper thickness is the board's own, from its stackup (common/copper.py), and
@@ -132,7 +139,9 @@ def pad_prefix(spec):
 
 def solve(board_text, h, ends, r_barrel=0.0, t_cu=35e-6, gnd="GND"):
     """Return (pads, src, snk, info): pads maps label -> ohm per amp above the sink.
-    ends is (source, sink), each a profile pad (ref, number or None) that must match one pad on net gnd."""
+    ends is (source, sink), each a profile pad (ref, number or None) that must match one pad on net gnd.
+    r_barrel is every via's barrel in ohms (0: ideal vias), or a function of the via's drill in mm that
+    gives its ohms (copper.barrels, 2026-12-01)."""
     rs = RHO / t_cu  # ohm per square
     T = parse(board_text)
 
@@ -200,6 +209,7 @@ def solve(board_text, h, ends, r_barrel=0.0, t_cu=35e-6, gnd="GND"):
 
     # 3. GND THT pads (both layers) -> supernodes; vias -> supernodes (ideal) or F/B pair + barrel
     groups = []  # (label, [(layer, sj, si, mask)], is_pad)
+    rbar = {}  # "viaF@(x,y)" -> that via's barrel, ohms, for each via that has one
     for fp in kids(T, "footprint"):
         at = kid(fp, "at")
         ref = {p[1]: p[2] for p in kids(fp, "property")}.get("Reference")
@@ -231,11 +241,13 @@ def solve(board_text, h, ends, r_barrel=0.0, t_cu=35e-6, gnd="GND"):
         sj, si, m = shape_mask(x, y, d, d, "circle")
         cu[0, sj, si] |= m
         cu[1, sj, si] |= m
-        if r_barrel == 0:
+        rb = r_barrel(float(kid(v, "drill")[1])) if callable(r_barrel) else r_barrel
+        if rb == 0:
             groups.append((f"via@({x},{y})", [(0, sj, si, m), (1, sj, si, m)], False))
         else:
             groups.append((f"viaF@({x},{y})", [(0, sj, si, m)], False))
             groups.append((f"viaB@({x},{y})", [(1, sj, si, m)], False))
+            rbar[f"viaF@({x},{y})"] = rb
 
     # node numbering: every copper cell its own node, then supernode cells collapsed.
     # A later group takes the cells it shares with an earlier one. A pad that loses every
@@ -286,12 +298,12 @@ def solve(board_text, h, ends, r_barrel=0.0, t_cu=35e-6, gnd="GND"):
     u = np.concatenate(rows)
     w = np.concatenate(cols)
     g = np.full(u.size, 1.0 / rs)
-    if r_barrel:
+    if rbar:
         for lab in list(gnode):
-            if lab.startswith("viaF"):
+            if lab in rbar:
                 u = np.append(u, gnode[lab])
                 w = np.append(w, gnode["viaB" + lab[4:]])
-                g = np.append(g, 1.0 / r_barrel)
+                g = np.append(g, 1.0 / rbar[lab])
     # Laplacian over used nodes
     used = np.unique(np.concatenate([u, w]))
     remap = -np.ones(nxt, np.int64)
@@ -343,8 +355,14 @@ def solve(board_text, h, ends, r_barrel=0.0, t_cu=35e-6, gnd="GND"):
     dt = time.time() - t0
     Vn = np.zeros(M)
     Vn[keep[red]] = V
+    vals = sorted({round(r * 1e3, 2) for r in rbar.values()})
+    bline = (
+        f"{r_barrel * 1e3:.2f}"
+        if not callable(r_barrel)
+        else "/".join(f"{r:.2f}" for r in vals) or "none (no via)"
+    )
     info = (
-        f"h={h} mm  t={t_cu * 1e6:.0f} um  Rs={rs * 1e3:.4f} mohm/sq  barrel={r_barrel * 1e3:.2f} mohm  "
+        f"h={h} mm  t={t_cu * 1e6:.0f} um  Rs={rs * 1e3:.4f} mohm/sq  barrel={bline} mohm  "
         f"cells F={cu[0].sum()} B={cu[1].sum()}  unknowns={len(red)}  components={ncomp}  solve {dt:.1f}s"
     )
     islands = {lab for lab in pads if comp[pads[lab]] != comp[pads[snk]]}
@@ -435,11 +453,17 @@ def main():
         "board", nargs="?", help=".kicad_pcb file (not needed for --self-test)"
     )
     ap.add_argument("--h", type=float, default=0.1, help="cell size, mm (default 0.1)")
-    ap.add_argument(
+    vias = ap.add_mutually_exclusive_group()
+    vias.add_argument(
         "--barrel-mohm",
         type=float,
-        default=0.0,
-        help="via barrel, mohm (default 0 = ideal)",
+        default=None,
+        help="every via's barrel, mohm, 0 = ideal (default: from the profile's fab plating)",
+    )
+    vias.add_argument(
+        "--ideal-vias",
+        action="store_true",
+        help="every via one node over both layers (default: barrels from the profile's fab plating)",
     )
     ap.add_argument(
         "--t-um",
@@ -486,9 +510,24 @@ def main():
     except ValueError as e:
         ap.error(str(e))
     print(gline)
+    if a.barrel_mohm is not None:
+        r_barrel = a.barrel_mohm * 1e-3
+        print(f"vias: every barrel {a.barrel_mohm:g} mohm (--barrel-mohm)")
+    else:
+        drills = [
+            float(kid(v, "drill")[1]) for v in kids(T, "via") if netname(v) == gnd
+        ]
+        try:
+            r_barrel, vline = copper.barrels(
+                prof.get("fab"), copper.board_mm(text), drills, a.ideal_vias
+            )
+        except ValueError as e:
+            ap.error(str(e))
+        print(vline)
+        r_barrel = r_barrel or 0.0
     g = {k: tuple(v) for k, v in prof["gnd"].items()}
     pads, src, snk, info = solve(
-        text, a.h, (g["source"], g["sink"]), a.barrel_mohm * 1e-3, t_cu, gnd
+        text, a.h, (g["source"], g["sink"]), r_barrel, t_cu, gnd
     )
     print(info)
     print(f"source {src}  sink {snk}")

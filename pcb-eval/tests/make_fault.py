@@ -15,6 +15,10 @@ usage: make_fault.py <kind> <in.kicad_pcb> <out.kicad_pcb> [REF]
             that read common/copper.py must follow it, refuse "35,70", and say "assumed" for "none".
   gndname   rename net GND to REF (through pcbnew: pad numbers such as U1's "GND" are not net names).
             islands.py, padconn.py and gnd_drop.py must refuse it, and with REF given match the clean board.
+  viahop    on net REF, move the middle third of its longest track to the other copper layer, with a
+            0.6/0.3 mm through via at each end (2026-12-01): every amp of that track now changes layer twice
+            through one via. netdrop.py with barrels must add 2 R_b to the path.
+            Zones are not refilled (the solvers read one net's copper; the GND fill may overlap the hop).
 SaveBoard also writes the .kicad_pro beside <out>, which carries the rules and netclasses.
 Written 2026-10-08 for the pcb-eval regression suite."""
 
@@ -95,6 +99,47 @@ elif kind == "netclass":
 elif kind == "gndname":
     b.FindNet("GND").SetNetname(sys.argv[4])
     print(f"gndname: net GND renamed {sys.argv[4]}")
+elif kind == "viahop":
+    net = b.FindNet(sys.argv[4])
+    if net is None:
+        sys.exit(f"viahop: no net {sys.argv[4]}")
+    segs = [
+        t
+        for t in b.GetTracks()
+        if t.GetClass() == "PCB_TRACK" and t.GetNetname() == sys.argv[4]
+    ]
+    if not segs:
+        sys.exit(f"viahop: net {sys.argv[4]} has no track")
+    s0 = max(segs, key=lambda t: (t.GetLength(), t.GetX(), t.GetY()))
+    # copies: SWIG hands back the track's own points, so SetEnd(p1) below would move e as well
+    a, e = pcbnew.VECTOR2I(s0.GetStart()), pcbnew.VECTOR2I(s0.GetEnd())
+    lay = s0.GetLayer()
+    other = pcbnew.B_Cu if lay == pcbnew.F_Cu else pcbnew.F_Cu
+    p1 = pcbnew.VECTOR2I(a.x + (e.x - a.x) // 3, a.y + (e.y - a.y) // 3)
+    p2 = pcbnew.VECTOR2I(a.x + 2 * (e.x - a.x) // 3, a.y + 2 * (e.y - a.y) // 3)
+    s0.SetEnd(p1)
+    for q0, q1, L in ((p1, p2, other), (p2, e, lay)):
+        t = pcbnew.PCB_TRACK(b)
+        t.SetStart(q0)
+        t.SetEnd(q1)
+        t.SetWidth(s0.GetWidth())
+        t.SetLayer(L)
+        t.SetNet(net)
+        b.Add(t)
+    for q in (p1, p2):
+        v = pcbnew.PCB_VIA(b)
+        v.SetPosition(q)
+        v.SetViaType(pcbnew.VIATYPE_THROUGH)
+        v.SetLayerPair(pcbnew.F_Cu, pcbnew.B_Cu)
+        v.SetWidth(pcbnew.F_Cu, pcbnew.FromMM(0.6))
+        v.SetDrill(pcbnew.FromMM(0.3))
+        v.SetNet(net)
+        b.Add(v)
+    print(
+        f"viahop: {sys.argv[4]} {mm(s0.GetWidth()):.2f} mm track, middle third "
+        f"({mm(p1.x):.2f},{mm(p1.y):.2f})-({mm(p2.x):.2f},{mm(p2.y):.2f}) moved to "
+        f"{b.GetLayerName(other)}, 0.6/0.3 via at each end"
+    )
 else:
     sys.exit(f"unknown kind {kind!r}")
 pcbnew.SaveBoard(dst, b)
