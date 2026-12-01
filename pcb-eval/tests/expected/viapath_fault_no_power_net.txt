@@ -1,0 +1,9 @@
+== step 1: WRITE p.json
+== step 2: RUN viapath exit 2
+-- stdout
+profile p.json (given)
+ground net GND (default)
+VIAPATH REFUSED: profile p.json names no power net (no "paths" or "pdn" key other than GND), so there is nothing to check
+-- stderr
+
+== files

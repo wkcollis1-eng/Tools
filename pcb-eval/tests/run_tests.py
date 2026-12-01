@@ -847,6 +847,47 @@ CASES = [
         [],
         [(r"SELF-TEST PASSED", True)],
     ),
+    # viapath.py (2026-12-01): no via on a power net PASSes, a V_Fused hop through two vias FAILs, a profile
+    # naming no power net is refused
+    (
+        "viapath toc_1100",
+        [["RUN", "viapath", T1100]],
+        [],
+        [
+            (r"^GND: 85 vias, not judged \(76 x 0\.6/0\.3, 9 x 0\.7/0\.3\)$", True),
+            (r"^VIAPATH PASS: no via on 5 power nets ", True),
+        ],
+    ),
+    (
+        "viapath fault via hop",
+        [
+            HOP,
+            ["WRITE", "p.json", FAB_PROF],
+            ["RUN", "viapath", "f.kicad_pcb", "--profile", "p.json"],
+        ],
+        [],
+        [
+            (r"^V_Fused: 2 vias$", True),
+            (
+                r"^  via at \(18\.2333, 85\.3833\)  pad 0\.6  drill 0\.3  barrel 1\.062 mohm$",
+                True,
+            ),
+            (r"^VIAPATH FAIL: vias on power nets: V_Fused 2\. ", True),
+            (r"PASS", False),
+        ],
+    ),
+    (
+        "viapath fault no power net",
+        [
+            ["WRITE", "p.json", json.dumps({"gnd": TOC_PROF["gnd"]})],
+            ["RUN", "viapath", T1100, "--profile", "p.json"],
+        ],
+        [],
+        [
+            (r"^VIAPATH REFUSED: profile .* names no power net ", True),
+            (r"PASS|FAIL", False),
+        ],
+    ),
     # barrels (2026-12-01): every amp of the V_Fused hop crosses both vias, so with barrels it reads exactly
     # 2 R_b (2 x 1.0623 mohm: 0.3 mm drill, 1.6 mm board, 25.4 um) above ideal vias, 6.938 vs 4.814 mohm.
     # Ideal vias read the hop BELOW the clean board's 4.956 (netdrop_toc_1100.txt): each ideal via disk

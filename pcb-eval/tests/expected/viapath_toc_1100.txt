@@ -1,0 +1,14 @@
+== step 1: RUN viapath exit 0
+-- stdout
+profile {F}/toc_1100.pcb-eval.json (beside the board)
+ground net GND (default)
+GND: 85 vias, not judged (76 x 0.6/0.3, 9 x 0.7/0.3)
+BATT_RAW: 0 vias
+Batt_SW: 0 vias
+VIN+: 0 vias
+VIN-: 0 vias
+V_Fused: 0 vias
+VIAPATH PASS: no via on 5 power nets (BATT_RAW, Batt_SW, VIN+, VIN-, V_Fused)
+-- stderr
+
+== files

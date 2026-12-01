@@ -17,7 +17,7 @@ usage: make_fault.py <kind> <in.kicad_pcb> <out.kicad_pcb> [REF]
             islands.py, padconn.py and gnd_drop.py must refuse it, and with REF given match the clean board.
   viahop    on net REF, move the middle third of its longest track to the other copper layer, with a
             0.6/0.3 mm through via at each end (2026-12-01): every amp of that track now changes layer twice
-            through one via. netdrop.py with barrels must add 2 R_b to the path.
+            through one via. viapath.py must FAIL it; netdrop.py with barrels must add 2 R_b to the path.
             Zones are not refilled (the solvers read one net's copper; the GND fill may overlap the hop).
 SaveBoard also writes the .kicad_pro beside <out>, which carries the rules and netclasses.
 Written 2026-10-08 for the pcb-eval regression suite."""
