@@ -6,4 +6,4 @@
 -- stderr
 
 == files
-o.kicad_pcb sha256 49934cdf0c06907838a35b3dfc8a879afb27b38dd75f4cd1ee9acb64b15948ec lines 7967
+o.kicad_pcb sha256 c338a1ba0fe9696039e5e26e6340c1f20128a703290e866a841f05539d080670 lines 7966

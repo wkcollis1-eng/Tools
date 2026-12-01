@@ -6,4 +6,4 @@ w=VIN+:B.Cu:3.40:33.57,55.75,24.24,55.75: 1 item(s)
 -- stderr
 
 == files
-o.kicad_pcb sha256 91ddb6f39373417657910e4729acba00ba6a9b15b732ff8fed7663bc3bd3ef8a lines 7964
+o.kicad_pcb sha256 7299e7fcf2b6aea85747c5f48ad85c17600b01ca981bd34c6fb3c4f2a070c905 lines 7963

@@ -7,4 +7,4 @@ pad=TB1.1:2.6: 1 item(s)
 -- stderr
 
 == files
-o.kicad_pcb sha256 2dada44e75fbbbe300d618bd3ffe5048ec2b28b769b8020ccf6dd14c11b69adc lines 7974
+o.kicad_pcb sha256 f513be7ff6b7a3b2864d3dcf02801652309b2044b8dedb7d3334357558d51742 lines 7973

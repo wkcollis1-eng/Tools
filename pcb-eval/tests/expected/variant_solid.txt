@@ -6,4 +6,4 @@ solid=TB1.1: 1 item(s)
 -- stderr
 
 == files
-o.kicad_pcb sha256 b125794dbc78bb8f13e873e3ed2313bf1ed90970bdc17cc3641182a992b6878b lines 7935
+o.kicad_pcb sha256 d185a2b9e121ed8ea01805659abe2728fe0b22fcf129fe8b33eb8d27d36a314c lines 7934
