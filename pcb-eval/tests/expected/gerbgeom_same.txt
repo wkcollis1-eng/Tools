@@ -1,0 +1,20 @@
+== step 1: CLI pcb export exit 0
+-- stdout
+Plotted to 'C:a\toc_1100-F_Cu.gbr'.
+Plotted to 'C:a\toc_1100-B_Cu.gbr'.
+-- stderr
+
+== step 2: CLI pcb export exit 0
+-- stdout
+Plotted to 'C:b\toc_1100-F_Cu.gbr'.
+Plotted to 'C:b\toc_1100-B_Cu.gbr'.
+-- stderr
+
+== step 3: RUN gerbgeom exit 0
+-- stdout
+A 208 primitives: flash 147 line 50 arc 0 region 11
+B 208 primitives: flash 147 line 50 arc 0 region 11
+SAME  only-A 0  only-B 0
+-- stderr
+
+== files

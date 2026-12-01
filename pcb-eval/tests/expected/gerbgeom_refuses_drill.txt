@@ -1,0 +1,12 @@
+== step 1: CLI pcb export exit 0
+-- stdout
+Created file 'd\toc_1100.drl'
+Done.
+-- stderr
+
+== step 2: RUN gerbgeom exit 2
+-- stdout
+
+-- stderr
+refused: d/toc_1100.drl: not RS-274X at 'M48' (an Excellon drill file? compare those as text)
+== files

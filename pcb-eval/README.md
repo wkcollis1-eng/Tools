@@ -22,7 +22,7 @@ python run.py <tool> [args...]     e.g. python run.py dump board.kicad_pcb dump.
 |---|---|---|---|
 | `kicad/` | `pcbnew` | KiCad's Python: `KICAD_PYTHON`, default `C:/Program Files/KiCad/10.0/bin/python.exe` (it has no scipy) | dump, connsilk, fabcheck, inplace, islands, narrow, offcentre, outlines, padconn, variant, viafill, viamove |
 | `solve/` | numpy, scipy | the Python that runs `run.py` | gnd_drop, netdrop, pdn, tracknet, viapath |
-| `report/` | standard library | the Python that runs `run.py` | drcset, dumpdiff |
+| `report/` | standard library | the Python that runs `run.py` | drcset, dumpdiff, gerbgeom |
 
 `run.py` returns the tool's exit code. It exits 2 itself, without running anything, in four cases:
 
@@ -83,6 +83,19 @@ These tools were copied as they were. What was tied to one board is now read fro
 
 On another board, check these values against its `.kicad_pro` and stackup before reading a figure from these tools.
 
+## Comparing Gerbers (2026-12-01)
+
+`report/gerbgeom.py A.gbr B.gbr` says whether two RS-274X files plot the same image: exit 0 SAME, 1 DIFF, 2 refused. Use it to ask whether a fab set is still current: export the board again with `kicad-cli pcb export gerbers` and compare each layer with the file that was sent.
+
+A text diff cannot answer that. KiCad does not keep its object order or its aperture numbers fixed between versions. One board's copper, exported by KiCad 10.0.6 and by 10.0.8, differed as text on both copper layers with no primitive changed.
+
+gerbgeom compares the multiset of primitives (flashes, lines, arcs, regions). Each carries its aperture's definition, a macro's body included, and the layer polarity; order and D numbers are dropped. It refuses, rather than skips, what it does not read: step and repeat, single-quadrant arcs, an arc inside a region, files whose units or format differ, and Excellon drill files, which it says to compare as text. An empty layer, such as paste on a THT board, is a valid image.
+
+`--self-test` checks three things: each normalisation gives SAME (renumbered apertures, reordered objects, reversed lines and arcs, rotated and reversed contours, changed macro comments); each kind of change gives DIFF; each unsupported input is refused. Proven on 2026-12-01:
+
+- eight copies of the tool, each with one normalisation or refusal broken, all failed the self-test;
+- every layer of the three fixtures' exports, 39 files, compared SAME with itself.
+
 ## Tests
 
 ```text
@@ -104,7 +117,7 @@ The suite runs every tool through `run.py` on public boards (`tests/fixtures/SOU
 - other design rules, a netclass with another clearance, and a `.kicad_dru` (viamove, inplace);
 - 70 µm copper, F.Cu and B.Cu of different thickness, and no stackup (gnd_drop, netdrop, inplace, and dump with dumpdiff and tracknet), and a dump written before `copper_um` existed (dumpdiff, tracknet);
 - the ground net renamed `GNDX`, run once without a name and once with `GNDX` given (islands, padconn, gnd_drop). Given the name, each prints the clean board's figures.
-- `viahop NET` (2026-12-01): the middle third of NET's longest track moved to the other layer, with a 0.6/0.3 mm via at each end and no refill. `viapath.py` must FAIL it, naming both vias. `netdrop.py` must read V_Fused 6.938 mΩ with barrels and 4.814 mΩ with `--ideal-vias`. The difference is 2.124 mΩ, twice the 1.062 mΩ barrel, because every amp crosses both vias [D].
+- `viahop NET` (2026-12-01): the middle third of NET's longest track moved to the other layer, with a 0.6/0.3 mm via at each end and no refill. `viapath.py` must FAIL it, naming both vias. `netdrop.py` must read V_Fused 6.938 mΩ with barrels and 4.814 mΩ with `--ideal-vias`. The difference is 2.124 mΩ, twice the 1.062 mΩ barrel, because every amp crosses both vias [D]. Exported to Gerbers, `gerbgeom.py` must list the two 0.6 mm via flashes and the F.Cu track split around them. Its clean case compares two exports of the same board, which must be SAME, and another case gives it a drill file, which it must refuse.
 
 Profile faults need no board copy. The case writes the bad profile itself (a key the tools do not know, a pad the board lacks, one net fewer than the other dump's), or runs a board that has none (dump, tracknet, netdrop, gnd_drop, pdn). `pdn.py`'s cases write their own rails, so the fixture profile, which `dump.py` copies into the dump cases, is unchanged. They cover a load at a current that puts the rail over budget (exit 1), a budget inside the mesh error (UNDECIDED, exit 2), a load pad that is not on the net, a load of 0 A, and a profile with no `pdn`. `pdn.py --self-test` also checks that one via with a barrel adds R_b to a load's drop, and two in parallel add R_b/2. The clean case checks that VIN+ at 1 A reads netdrop's VIN+ resistance, 6.813 mV for 6.813 mohm, as the shared `network()` requires.
 

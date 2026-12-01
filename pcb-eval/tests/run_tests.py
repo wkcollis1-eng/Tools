@@ -137,6 +137,9 @@ HOP_RUN = [
     "--profile",
     "p.json",
 ]
+# copper Gerbers into a directory: <dir>/<board>-F_Cu.gbr and -B_Cu.gbr
+GERB = ["CLI", "pcb", "export", "gerbers", "--no-protel-ext", "-l", "F.Cu,B.Cu", "-o"]
+GG_SAME = [(r"^SAME  only-A 0  only-B 0$", True), (r"^  only [AB]", False)]
 WHOLE = r"^whole pour V\(TB2\.2@\(16\.79,24\.50\)\) - V\(TB1\.1@\(17\.50,68\.50\)\) = %s mohm$"
 PROF_NETS = json.dumps(
     {
@@ -490,6 +493,47 @@ CASES = [
         [["WRITE", "a.json", OLD_DUMP], ["RUN", "dumpdiff", "a.json", "a.json"]],
         [],
         [(r"^copper_um True not recorded \(dump\.py before 2026-10-08\)$", True)],
+    ),
+    (
+        "gerbgeom self-test",
+        [["RUN", "gerbgeom", "--self-test"]],
+        [],
+        [(r"^SELF-TEST PASSED$", True), (r"^BAD ", False)],
+    ),
+    (
+        "gerbgeom same",
+        [
+            GERB + ["a/", T1100],
+            GERB + ["b/", T1100],
+            ["RUN", "gerbgeom", "a/toc_1100-F_Cu.gbr", "b/toc_1100-F_Cu.gbr"],
+        ],
+        [],
+        GG_SAME,
+    ),
+    (
+        "gerbgeom fault viahop",
+        [
+            HOP,
+            GERB + ["a/", T1100],
+            GERB + ["b/", "f.kicad_pcb"],
+            ["RUN", "gerbgeom", "a/toc_1100-F_Cu.gbr", "b/f-F_Cu.gbr"],
+        ],
+        [],
+        # the two hop vias, flashed on F.Cu with the 0.6 mm pad make_fault gives them
+        [
+            (r"^  only B x1: \('flash', 'D', \('C', '', '0\.600000'\)", True),
+            (r"^DIFF ", True),
+            (r"^SAME", False),
+        ],
+    ),
+    (
+        "gerbgeom refuses drill",
+        [
+            ["CLI", "pcb", "export", "drill", "-o", "d/", T1100],
+            ["RUN", "gerbgeom", "d/toc_1100.drl", "d/toc_1100.drl"],
+        ],
+        [],
+        [(r"^refused: .*not RS-274X at 'M48'", True), (r"^(SAME|DIFF)", False)],
     ),
     (
         "tracknet 1709 vs 1100",

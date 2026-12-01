@@ -1,0 +1,19 @@
+== step 1: RUN gerbgeom exit 0
+-- stdout
+ok  renumbered, reordered, reversed, rotated, commented: SAME (want SAME)
+ok  moved flash: DIFF (want DIFF)
+ok  other aperture: DIFF (want DIFF)
+ok  macro body: DIFF (want DIFF)
+ok  clear polarity: DIFF (want DIFF)
+ok  arc direction: DIFF (want DIFF)
+ok  region vertex: DIFF (want DIFF)
+ok  extra flash: DIFF (want DIFF)
+ok  empty layer: DIFF (want DIFF)
+ok  units: format or units differ, coordinates not comparable: {'FS': '%FSLAX46Y46*%', 'MO': '%MOMM*%'} vs {'FS': '%FSLAX46Y46*%', 'MO': '%MOIN*%'} (want refused)
+ok  step and repeat: B: unsupported extended command '%SRX2Y1I1J0*%' (want refused)
+ok  drill file: B: not RS-274X at 'M48' (an Excellon drill file? compare those as text) (want refused)
+ok  no header: B: no %FS and %MO header, not a Gerber file (want refused)
+SELF-TEST PASSED
+-- stderr
+
+== files
